@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 #pragma once
 
+#include "cfg_cgal.hpp"
 #include "destination.hpp"
 #include "floorfield_routing_engine.hpp"
 #include "geometry/area_piece.hpp"
@@ -11,6 +12,7 @@
 #include "surface_mesh_shortest_path_routing_engine.hpp"
 
 #include <cstddef>
+#include <set>
 #include <vector>
 
 /// Routes to registered destinations along floor fields, and to single locations along the
@@ -39,6 +41,12 @@ public:
     /// Unit vector from @p from along the route to @p to, projected to x/y. Zero once @p from
     /// has reached @p to.
     Vector get_orientation(const Location& from, const RoutingTarget& to);
+
+    /// Builds the shortest path trees for those steering @p targets that have none yet.
+    /// get_orientation needs the tree of every steering target it is asked for.
+    void cache_trees_for(const std::set<epick::Point3D>& targets);
+    /// Drops the shortest path trees of all steering targets but @p targets.
+    void evict_trees_except(const std::set<epick::Point3D>& targets);
 
     /// Placement of the floor field grid of @p region, see FloorfieldRoutingEngine::grid_info.
     GridInfo grid_info(std::size_t region) const;

@@ -332,7 +332,7 @@ GenericAgent::ID Simulation::emplace_agent(GenericAgent&& agent)
         _clock.elapsed_time(),
         _reached_targets,
         _marked_for_removal);
-    _tactical_decision_system.run(*_routing_engine, added);
+    _tactical_decision_system.run_for_added(*_routing_engine, added);
     return agents.back().id;
 }
 

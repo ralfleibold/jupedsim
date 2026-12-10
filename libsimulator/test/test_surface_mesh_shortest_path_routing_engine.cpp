@@ -123,3 +123,37 @@ TEST(SurfaceMeshShortestPathCorridor, TheOrientationNeverVanishesOnTheWay)
     }
     EXPECT_LE((exit->xy() - walker->xy()).norm(), stride);
 }
+
+TEST(SurfaceMeshShortestPathCachedTrees, OrientAsAFreshTreeDoes)
+{
+    const auto room = test_geometries::from_polygon(l_shape);
+    SurfaceMeshShortestPathRoutingEngine engine{*room.geometry};
+    const auto up = located(*room.geometry, 0.5, 2.5);
+    const auto right = located(*room.geometry, 2.5, 0.5);
+    engine.cache_trees_for({up.position_3d(), right.position_3d()});
+
+    // Alternating targets: each query has to take the tree of its own target.
+    for(const auto& from : {located(*room.geometry, 2.0, 0.5), located(*room.geometry, 0.5, 2.0)}) {
+        for(const auto& to : {up, right, up}) {
+            const Vector cached = engine.cached_orientation(from, to);
+            const Vector fresh = engine.get_orientation(from, to);
+            EXPECT_EQ(cached.x(), fresh.x());
+            EXPECT_EQ(cached.y(), fresh.y());
+        }
+    }
+}
+
+TEST(SurfaceMeshShortestPathCachedTrees, AreGoneOnceEvicted)
+{
+    const auto room = test_geometries::from_polygon(l_shape);
+    SurfaceMeshShortestPathRoutingEngine engine{*room.geometry};
+    const auto from = located(*room.geometry, 0.5, 0.5);
+    const auto up = located(*room.geometry, 0.5, 2.5);
+    const auto right = located(*room.geometry, 2.5, 0.5);
+    engine.cache_trees_for({up.position_3d(), right.position_3d()});
+
+    engine.evict_trees_except({right.position_3d()});
+
+    EXPECT_NO_THROW(engine.cached_orientation(from, right));
+    EXPECT_THROW(engine.cached_orientation(from, up), JupedsimInternalError);
+}

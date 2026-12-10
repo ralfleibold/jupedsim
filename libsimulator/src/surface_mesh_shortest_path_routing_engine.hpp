@@ -8,7 +8,9 @@
 
 #include <CGAL/Surface_mesh_shortest_path.h>
 
+#include <map>
 #include <memory>
+#include <set>
 #include <vector>
 
 /// Point-to-point shortest paths along the surface.
@@ -40,11 +42,21 @@ public:
     /// @param target where to route to
     /// @return the path, including source as first and target as last element
     std::vector<epick::Point3D>
-    get_shortest_path(const epick::Point3D& source, const epick::Point3D& target);
+    get_shortest_path(const epick::Point3D& source, const epick::Point3D& target) const;
 
     /// Unit vector from @p from along the route to @p to, projected to x/y. Zero once @p from
     /// has reached @p to.
-    Vector get_orientation(const Location& from, const Location& to);
+    Vector get_orientation(const Location& from, const Location& to) const;
+
+    /// Builds the trees for those of @p targets that have none yet.
+    void cache_trees_for(const std::set<epick::Point3D>& targets);
+
+    /// Drops the trees of all targets but @p targets.
+    void evict_trees_except(const std::set<epick::Point3D>& targets);
+
+    /// As get_orientation, along the tree cache_trees_for built for @p to. Throws if there is
+    /// none.
+    Vector cached_orientation(const Location& from, const Location& to) const;
 
     double wall_clearance() const { return _wall_clearance; }
 
@@ -62,24 +74,22 @@ private:
     /// Where @p p sits on the surface. Throws naming @p what if it sits nowhere.
     Geometry::FaceLocation on_surface(const epick::Point3D& p, const char* what) const;
 
-    /// The sequence tree for @p target. The last one built is cached. Therefore asking
-    /// for the same target again in a row does not rebuild it.
-    ShortestPath& tree_for(const epick::Point3D& target);
+    /// The sequence tree for @p target, over the whole surface.
+    std::unique_ptr<ShortestPath> build_tree(const epick::Point3D& target) const;
 
-    Way trace_way(const epick::Point3D& source, const epick::Point3D& target);
+    /// The way from @p source along @p tree to its target.
+    Way trace_way(const epick::Point3D& source, ShortestPath& tree) const;
+
+    std::vector<epick::Point3D> held_off_the_walls(const Way& way) const;
 
     /// @p corner moved into the open by the wall clearance, put back onto the surface.
     epick::Point3D held_off_the_wall(const epick::Point3D& corner, Vector into_the_open) const;
 
-    /// Next point of the path from @p source to @p target
-    /// Returns @p source itself when @p target is already reached.
-    Point next_waypoint(const epick::Point3D& source, const epick::Point3D& target);
+    /// Unit vector from @p from along @p tree, projected to x/y.
+    Vector orientation_along(const Location& from, ShortestPath& tree) const;
 
     const Geometry& _geometry;
     double _wall_clearance;
 
-    /// The tree last built by `tree_for`, and its target. Makes `GetShortestPath` and
-    /// `GetOrientation` non-reentrant.
-    epick::Point3D _last_target{};
-    std::unique_ptr<ShortestPath> _last_tree{};
+    std::map<epick::Point3D, std::unique_ptr<ShortestPath>> _trees{};
 };

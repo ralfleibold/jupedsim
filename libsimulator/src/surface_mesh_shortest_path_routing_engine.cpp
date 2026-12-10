@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -41,27 +42,37 @@ SurfaceMeshShortestPathRoutingEngine::on_surface(const epick::Point3D& p, const 
     return below;
 }
 
-SurfaceMeshShortestPathRoutingEngine::ShortestPath&
-SurfaceMeshShortestPathRoutingEngine::tree_for(const epick::Point3D& target)
+std::unique_ptr<SurfaceMeshShortestPathRoutingEngine::ShortestPath>
+SurfaceMeshShortestPathRoutingEngine::build_tree(const epick::Point3D& target) const
 {
-    if(_last_tree == nullptr || _last_target != target) {
-        const auto below = on_surface(target, "target");
-        auto tree = std::make_unique<ShortestPath>(_geometry.mesh());
-        const auto to_loc = tree->locate(below.point, _geometry.aabb_tree());
-        tree->add_source_point(to_loc);
-        tree->build_sequence_tree();
-        _last_tree = std::move(tree);
-        _last_target = target;
+    const auto below = on_surface(target, "target");
+    auto tree = std::make_unique<ShortestPath>(_geometry.mesh());
+    const auto to_loc = tree->locate(below.point, _geometry.aabb_tree());
+    tree->add_source_point(to_loc);
+    tree->build_sequence_tree();
+    return tree;
+}
+
+void SurfaceMeshShortestPathRoutingEngine::cache_trees_for(const std::set<epick::Point3D>& targets)
+{
+    for(const auto& target : targets) {
+        if(!_trees.contains(target)) {
+            _trees.emplace(target, build_tree(target));
+        }
     }
-    return *_last_tree;
+}
+
+void SurfaceMeshShortestPathRoutingEngine::evict_trees_except(
+    const std::set<epick::Point3D>& targets)
+{
+    std::erase_if(_trees, [&](const auto& entry) { return !targets.contains(entry.first); });
 }
 
 SurfaceMeshShortestPathRoutingEngine::Way SurfaceMeshShortestPathRoutingEngine::trace_way(
     const epick::Point3D& source,
-    const epick::Point3D& target)
+    ShortestPath& tree) const
 {
     const auto from_below = on_surface(source, "source");
-    auto& tree = tree_for(target);
     const auto from_loc = tree.locate(from_below.point, _geometry.aabb_tree());
 
     // The very points `shortest_path_points_to_source_points` gives -- that call is this walk
@@ -148,12 +159,9 @@ epick::Point3D SurfaceMeshShortestPathRoutingEngine::held_off_the_wall(
     return located ? located->position_3d() : epick::Point3D{moved.x(), moved.y(), corner.z()};
 }
 
-std::vector<epick::Point3D> SurfaceMeshShortestPathRoutingEngine::get_shortest_path(
-    const epick::Point3D& source,
-    const epick::Point3D& target)
+std::vector<epick::Point3D>
+SurfaceMeshShortestPathRoutingEngine::held_off_the_walls(const Way& way) const
 {
-    const auto way = trace_way(source, target);
-
     std::vector<epick::Point3D> path{};
     path.reserve(way.size());
     for(const auto& step : way) {
@@ -165,25 +173,46 @@ std::vector<epick::Point3D> SurfaceMeshShortestPathRoutingEngine::get_shortest_p
     return path;
 }
 
-Point SurfaceMeshShortestPathRoutingEngine::next_waypoint(
+std::vector<epick::Point3D> SurfaceMeshShortestPathRoutingEngine::get_shortest_path(
     const epick::Point3D& source,
-    const epick::Point3D& target)
+    const epick::Point3D& target) const
 {
-    const Point here{source.x(), source.y()};
-    // CGAL sets a point wherever the way crosses a triangle edge.
-    for(const auto& p : get_shortest_path(source, target)) {
-        const Point xy{p.x(), p.y()};
-        if(!(xy - here).is_zero_length()) {
-            // Return first point "far enough" from source
-            return xy;
-        }
-    }
-    return here;
+    const auto tree = build_tree(target);
+    return held_off_the_walls(trace_way(source, *tree));
 }
 
-Vector
-SurfaceMeshShortestPathRoutingEngine::get_orientation(const Location& from, const Location& to)
+Vector SurfaceMeshShortestPathRoutingEngine::orientation_along(
+    const Location& from,
+    ShortestPath& tree) const
 {
-    // Zero when the way heads for where it already is: nowhere left to go.
-    return (next_waypoint(from.position_3d(), to.position_3d()) - from.xy()).normalized();
+    const Point here = from.xy();
+    // CGAL sets a point wherever the way crosses a triangle edge.
+    for(const auto& p : held_off_the_walls(trace_way(from.position_3d(), tree))) {
+        const Point xy{p.x(), p.y()};
+        if(!(xy - here).is_zero_length()) {
+            return (xy - here).normalized();
+        }
+    }
+    // The way heads for where it already is: nowhere left to go.
+    return Vector{0.0, 0.0};
+}
+
+Vector SurfaceMeshShortestPathRoutingEngine::get_orientation(
+    const Location& from,
+    const Location& to) const
+{
+    const auto tree = build_tree(to.position_3d());
+    return orientation_along(from, *tree);
+}
+
+Vector SurfaceMeshShortestPathRoutingEngine::cached_orientation(
+    const Location& from,
+    const Location& to) const
+{
+    const auto cached = _trees.find(to.position_3d());
+    if(cached == _trees.end()) {
+        throw JupedsimInternalError("No shortest path tree cached for this target.");
+    }
+    // Querying a built tree changes nothing in it, though CGAL does not declare it const.
+    return orientation_along(from, *cached->second);
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 #include "routing_engine.hpp"
 
+#include "cfg_cgal.hpp"
 #include "destination.hpp"
 #include "floorfield_routing_engine.hpp"
 #include "geometry/area_piece.hpp"
@@ -11,6 +12,7 @@
 #include "visitor.hpp"
 
 #include <cstddef>
+#include <set>
 #include <variant>
 #include <vector>
 
@@ -48,7 +50,17 @@ Vector RoutingEngine::get_orientation(const Location& from, const RoutingTarget&
 {
     return std::visit(
         Overloaded{
-            [&](const Location& place) { return _shortest_path.get_orientation(from, place); },
+            [&](const Location& place) { return _shortest_path.cached_orientation(from, place); },
             [&](const Destination& d) { return d.orientation(from); }},
         to);
+}
+
+void RoutingEngine::cache_trees_for(const std::set<epick::Point3D>& targets)
+{
+    _shortest_path.cache_trees_for(targets);
+}
+
+void RoutingEngine::evict_trees_except(const std::set<epick::Point3D>& targets)
+{
+    _shortest_path.evict_trees_except(targets);
 }
